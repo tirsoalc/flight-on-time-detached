@@ -8,11 +8,11 @@
 		<version>3.5.4</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
-	<groupId>com.arbly</groupId>
-	<artifactId>flightontime</artifactId>
+	<groupId>com.yappingx</groupId>
+	<artifactId>prediction-api</artifactId>
 	<version>0.0.1-MVP-ALPHA</version>
-	<name>flightontime</name>
-	<description>flightontime description [to do]</description>
+	<name>prediction-api</name>
+	<description>Prediction Backend Service</description>
 	<url/>
 	<licenses>
 		<license/>

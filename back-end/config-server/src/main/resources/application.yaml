@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: "config-server"
+  profiles:
+    active: native
+
+---
+  cloud:
+    config:
+      server:
+        native:
+          searchLocations: ['classpath:/config/{application}/{profile}', 'file:./config/{application}/{profile}']
+          addLabelLocations: false
+
+---
+server:
+  port: 8888

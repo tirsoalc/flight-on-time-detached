@@ -8,9 +8,16 @@ spring:
       server:
         native:
           searchLocations:
-            - "classpath:/config/{application}/{profile}"
-            - "file:./config/{application}/{profile}"
+            - "file:${CONFIG_PATH}/{application}/{profile}"
+#            - "classpath:/config/{application}/{profile}"
+#            - "file:./config/{application}/{profile}"
           addLabelLocations: false
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASSWORD}
+
 
 server:
   port: 8888

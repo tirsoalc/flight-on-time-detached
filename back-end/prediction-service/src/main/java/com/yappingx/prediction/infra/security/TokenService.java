@@ -18,7 +18,7 @@ public class TokenService {
 
     private static final Logger log = LoggerFactory.getLogger(TokenService.class);
 
-    @Value("${api.security.token.secret}")
+    @Value("${app.security.token.secret}")
     private String secret;
 
     @Value("${spring.application.name}")

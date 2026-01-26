@@ -8,6 +8,16 @@ spring:
     properties:
       hibernate:
         format_sql: true
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: ${RABBITMQ_USER:user}
+    password: ${RABBITMQ_PASSWORD:user}
+  cloud:
+    bus:
+      enabled: true
+      refresh:
+        enabled: true
 
 ---
 
@@ -17,13 +27,6 @@ server:
   error:
     include-stacktrace: always
   forward-headers-strategy: framework
-
----
-
-api:
-  security:
-    token:
-      secret: ${PREDICTION-SERVICE_JWT_SECRET_DEV:"digite-aqui-a-sua-secret-de-dev"}
 
 ---
 
@@ -41,7 +44,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,httpexchanges
+        include: health,httpexchanges,busrefresh
   endpoint:
     httpexchanges:
       enabled: true
@@ -56,12 +59,11 @@ management:
 app:
   cors:
     allowed-origins: http://localhost:5174,http://localhost:5173
-
----
-
-datascience:
-  api:
-    prediction-service-url: ${PREDICTION-SERVICE_DATASCIENCE_BASEURL:http://localhost:8000}
+  datascience:
+    base-url: http://localhost:8000
+  security:
+    token:
+      secret: ${PREDICTION-SERVICE_JWT_SECRET_DEV:"digite-aqui-a-sua-secret-de-dev"}
 
 ---
 

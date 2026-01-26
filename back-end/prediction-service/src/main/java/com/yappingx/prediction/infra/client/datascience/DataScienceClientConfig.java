@@ -13,13 +13,13 @@ import java.util.Optional;
 @Configuration
 public class DataScienceClientConfig {
 
-    @Value("${datascience.api.prediction-service-url}")
-    private String url;
+    @Value("${app.datascience.base-url}")
+    private String baseUrl;
 
     @Bean
     public DataScienceClientInterface dataScienceClient(RestClient.Builder restClientBuilder) {
         RestClient restClient = restClientBuilder
-                .baseUrl(url)
+                .baseUrl(baseUrl)
                 .defaultStatusHandler(HttpStatusCode::is4xxClientError,
                         (request, response) -> Optional.empty())
                 .build();

@@ -1,0 +1,54 @@
+name: backend
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: "${RABBITMQ_USER}"
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASSWORD}"
+    networks:
+      - "backend"
+
+  data-science:
+    build: ../../data-science
+    environment:
+      PYTHONPATH: "/app"
+    ports:
+      - "8000:8000"
+    networks:
+      - "backend"
+
+  prediction-db:
+    image: mysql:8.0
+    volumes:
+      - mysql_data:/var/lib/mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: "${PREDICTION_DB_ROOT_PASSWORD}"
+      MYSQL_DATABASE: "flightontime_dev"
+      MYSQL_USER: "${PREDICTION_DB_USERNAME}"
+      MYSQL_PASSWORD: "${PREDICTION_DB_PASSWORD}"
+    ports:
+      - "3306:3306"
+    restart: unless-stopped
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    restart: always
+    ports:
+      - "8100:80"
+    environment:
+      PMA_HOST: prediction-db
+      MYSQL_ROOT_PASSWORD: "${PREDICTION_DB_ROOT_PASSWORD}"
+    depends_on:
+      - prediction-db
+
+volumes:
+  mysql_data:
+
+networks:
+  backend:
+    driver: "bridge"
+

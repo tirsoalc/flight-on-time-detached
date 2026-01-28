@@ -14,8 +14,12 @@ services:
 
   data-science:
     build: ../../data-science
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       PYTHONPATH: "/app"
+      CONFIG_PROFILE: "dev"
+      CONFIG_SERVER_URL: "http://host.docker.internal:8888"
     ports:
       - "8000:8000"
     networks:

@@ -1,6 +1,7 @@
 package com.yappingx.prediction.infra.client.datascience;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatusCode;
@@ -13,11 +14,12 @@ import java.util.Optional;
 @Configuration
 public class DataScienceClientConfig {
 
-    @Value("${app.datascience.base-url}")
-    private String baseUrl;
-
     @Bean
-    public DataScienceClientInterface dataScienceClient(RestClient.Builder restClientBuilder) {
+    @RefreshScope
+    public DataScienceClientInterface dataScienceClient(
+            RestClient.Builder restClientBuilder,
+            @Value("${app.datascience.base-url}") String baseUrl
+    ) {
         RestClient restClient = restClientBuilder
                 .baseUrl(baseUrl)
                 .defaultStatusHandler(HttpStatusCode::is4xxClientError,

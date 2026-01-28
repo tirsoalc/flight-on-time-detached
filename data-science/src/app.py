@@ -1,4 +1,3 @@
-# data-science/src/app.py
 import joblib
 import pandas as pd
 import numpy as np
@@ -10,19 +9,25 @@ import uvicorn
 import os
 import holidays
 import requests
-from datetime import datetime
+import socket
+import py_eureka_client.eureka_client as eureka_client
 
 app = FastAPI(title="FlightOnTime AI Service (V5.0 Live Weather)")
 
 # --- CONFIGURAÇÃO CORS ---
-# Permite que qualquer origem conecte (necessário para testes de front-end)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], # Aceita tudo
+    allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["*"], # Aceita GET, POST, OPTIONS, etc.
-    allow_headers=["*"], # Aceita todos os headers
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
+
+# --- CONFIGURAÇÕES DE AMBIENTE (DOCKER -> HOST) ---
+# Config server fora do Docker por enquanto, portanto -> host.docker.internal
+CONFIG_SERVER_URL = os.getenv("CONFIG_SERVER_URL", "http://host.docker.internal:8888").rstrip('/')
+CONFIG_PROFILE = os.getenv("CONFIG_PROFILE", "dev")
+SERVICE_NAME = os.getenv("SERVICE_NAME", "datascience-service")
 
 # --- CARGA ROBUSTA ---
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -52,9 +57,9 @@ def get_live_weather(lat, long, date_time_str):
         dt = pd.to_datetime(date_time_str)
         date_str = dt.strftime('%Y-%m-%d')
         hour = dt.hour
-        
+
         # OpenMeteo Endpoint
-        # Nota: Pedimos timezone Sao_Paulo para alinhar com a API, 
+        # Nota: Pedimos timezone Sao_Paulo para alinhar com a API,
         # mas a hora de entrada já está alinhada com o modelo.
         url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={long}&hourly=precipitation,wind_speed_10m&start_date={date_str}&end_date={date_str}&timezone=UTC"
         response = requests.get(url, timeout=3) # Timeout curto para não travar a API
@@ -67,7 +72,7 @@ def get_live_weather(lat, long, date_time_str):
                 return float(precip), float(wind), "✅ LIVE (OpenMeteo)"
     except Exception as e:
         print(f" Weather API Error: {e}")
-    
+
     return 0.0, 5.0, " Offline/Date Limit" # Fallback se falhar ou data for longe
 
 # Carga do Modelo
@@ -99,12 +104,12 @@ class FlightInput(BaseModel):
 @app.post("/predict")
 def predict(flight: FlightInput):
     if not model: raise HTTPException(status_code=503, detail="Service Unavailable")
-    
+
     try:
         # 1. Distância Automática
         dist_final = flight.distancia_km
         orig_lat, orig_long = 0, 0
-        
+
         if flight.origem in airport_coords:
             orig_lat = airport_coords[flight.origem]['lat']
             orig_long = airport_coords[flight.origem]['long']
@@ -140,7 +145,7 @@ def predict(flight: FlightInput):
         # 3. Pipeline ML
         dt = pd.to_datetime(flight.data_partida)
         is_holiday = 1 if dt.date() in holidays.Brazil() else 0
-        
+
         input_df = pd.DataFrame([{
             'companhia': str(flight.companhia),
             'origem': str(flight.origem),
@@ -154,19 +159,19 @@ def predict(flight: FlightInput):
             'wind_speed': float(wind_final),
             'clima_imputado': 0
         }])
-        
+
         if features_list:
             input_df = input_df[features_list]
-        
+
         prob = float(model.predict_proba(input_df)[0][1])
-        
+
         if prob < THRESHOLD:
             status, color = "🟢 PONTUAL", "green"
         elif prob < 0.70:
             status, color = "🟡 ALERTA", "yellow"
         else:
             status, color = "🔴 ATRASO PROVÁVEL", "red"
-            
+
         return {
             "previsao": status,
             "probabilidade": round(prob, 4),
@@ -183,5 +188,74 @@ def predict(flight: FlightInput):
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
+# --- GERENCIAMENTO DE CONFIGURAÇÃO (SPRING CLOUD CONFIG) ---
+def fetch_config():
+    """busca configs e trata o problema do localhost no Docker"""
+
+    url = f"{CONFIG_SERVER_URL}/{SERVICE_NAME}/{CONFIG_PROFILE}"
+
+    try:
+        response = requests.get(url, timeout=5)
+        response.raise_for_status()
+        data = response.json()
+
+        flat_config = {}
+        for source in reversed(data.get('propertySources', [])):
+            flat_config.update(source.get('source', {}))
+
+        # --- TRATAMENTO ESPECIAL PARA DOCKER ---
+        # se o Eureka vier como 'localhost' do YAML, troca para 'host.docker.internal'
+        # para que o container consiga falar com o Eureka local.
+        eureka_url = flat_config.get("eureka.client.serviceUrl.defaultZone")
+        if eureka_url and "localhost" in eureka_url:
+            eureka_url = eureka_url.replace("localhost", "host.docker.internal")
+            flat_config["eureka.client.serviceUrl.defaultZone"] = eureka_url
+            print(f"Redirecionando Eureka Localhost para: {eureka_url}")
+
+        return flat_config
+    except Exception as e:
+        print(f"Erro no Config Server: {e}")
+        return {}
+
+remote_config = fetch_config()
+
+SERVICE_PORT = int(remote_config.get("server.port", 8000))
+EUREKA_SERVER = remote_config.get("eureka.client.serviceUrl.defaultZone", "http://host.docker.internal:8761/eureka")
+APP_NAME = remote_config.get("spring.application.name", "datascience-service")
+
+print(f"Config Final: Port={SERVICE_PORT}, Eureka={EUREKA_SERVER}")
+
+
+@app.get("/health")
+def health(): return {"status": "UP"}
+
+# --- LIFECYCLE EVENTS ---
+@app.on_event("startup")
+async def startup_event():
+    try:
+        hostname = "localhost"
+
+        await eureka_client.init_async(
+            eureka_server=EUREKA_SERVER,
+            app_name=SERVICE_NAME,
+            instance_port=SERVICE_PORT,
+            instance_host=hostname,
+            instance_id=f"{hostname}:{SERVICE_NAME}:{SERVICE_PORT}",
+            status_page_url=f"http://{hostname}:{SERVICE_PORT}/info",
+            health_check_url=f"http://{hostname}:{SERVICE_PORT}/health",
+            renewal_interval_in_secs=30,
+            duration_in_secs=90
+        )
+
+    except Exception as e:
+        print(f"Erro ao se registrar com o Eureka: {e}")
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    try:
+        await eureka_client.stop_async()
+    except Exception as e:
+        print(f"Erro ao se desregistrar com o Eureka: {e}")
+
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=SERVICE_PORT)
